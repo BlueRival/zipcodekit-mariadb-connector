@@ -1,5 +1,9 @@
 # Change log
 
+## 0.2.3 - 2026-12-26
+
+- Changed: The description on npm writes the project's name as Zipcode Kit.
+
 ## 0.2.2 - 2026-12-26
 
 - Changed: Searches wait only for the rows that differ. A load of unchanged data makes them wait less than 0.01 seconds.
