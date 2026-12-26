@@ -154,6 +154,15 @@ describe('the queries of the README', () => {
   });
 });
 
+const inDenver = (zip: string, name: string) => ({
+  zip,
+  county: '08031',
+  name,
+  state: 'CO',
+  landM2: 1,
+  waterM2: 0,
+});
+
 describe('a load', () => {
   it('that loses its connection fails, and leaves the live data alone', async () => {
     await load(points('00001'));
@@ -173,6 +182,34 @@ describe('a load', () => {
     await assert.rejects(started.commit());
     assert.deepEqual(await zips(ALL), ['00001']);
     await load(points('00003'));
+  });
+
+  it('locks the tables only for the rows that differ', async () => {
+    const names = 'SELECT CONCAT(zip, name) AS zip FROM zipcodekit_counties';
+    await load({
+      part: 'counties',
+      records: [
+        inDenver('00001', 'Lasalle'),
+        inDenver('00002', 'Same'),
+        inDenver('00003', 'Gone'),
+      ],
+    });
+    // Every write to a live table that the load makes.
+    await sql('CREATE TABLE writes (zip char(5))');
+    for (const event of ['UPDATE', 'DELETE']) {
+      await sql(
+        `CREATE TRIGGER on_${event} BEFORE ${event} ON zipcodekit_counties FOR EACH ROW INSERT INTO writes VALUES (OLD.zip)`,
+      );
+    }
+    await load({
+      part: 'counties',
+      records: [inDenver('00001', 'LaSalle'), inDenver('00002', 'Same')],
+    });
+    assert.deepEqual(await zips(names), ['00001LaSalle', '00002Same']);
+    assert.deepEqual(await zips('SELECT zip FROM writes ORDER BY zip'), [
+      '00001',
+      '00003',
+    ]);
   });
 
   it('gives up when a transaction of another program holds the tables', async () => {

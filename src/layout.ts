@@ -15,6 +15,9 @@ const AREAS = 'land_m2 bigint NOT NULL, water_m2 bigint NOT NULL';
  */
 export const loading = (part: Part): string => `zipcodekit_loading_${part}`;
 
+/** The column of a loading table that says that the live table has the same row. */
+export const SAME = 'zipcodekit_is_same';
+
 /** The statements of each table. The version of a table is the number of those that ran. */
 export function stepsOf({
   live,
