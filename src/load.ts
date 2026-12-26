@@ -3,11 +3,13 @@
 // that point at it stay as they are.
 //
 // The live tables are locked for that long. Without the lock, a search with the spatial index
-// of MariaDB finds some rows twice while they change.
+// of MariaDB finds some rows twice while they change. Every search waits for the lock, so the
+// rows are compared before it, and only those that differ are touched under it.
 
+import { z } from 'zod';
 import type { Dataset, Load, Part } from 'zipcodekit';
 import type { Database } from './database.ts';
-import { loading, SHAPES, YEARS } from './layout.ts';
+import { loading, SAME, SHAPES, YEARS } from './layout.ts';
 import type { Names } from './names.ts';
 
 const insertRecords = (part: Part): string => {
@@ -15,20 +17,37 @@ const insertRecords = (part: Part): string => {
   return `INSERT INTO ${loading(part)} (${columns.join(', ')}) SELECT ${values} FROM JSON_TABLE(?, '$[*]' COLUMNS (${record})) AS r`;
 };
 
-const deleteGone = ({ live }: Names, part: Part): string => {
-  const same = SHAPES[part].key
+const sameKey = ({ live }: Names, part: Part): string =>
+  SHAPES[part].key
     .map(column => `${loading(part)}.${column} = ${live(part)}.${column}`)
     .join(' AND ');
-  return `DELETE ${live(part)} FROM ${live(part)} LEFT JOIN ${loading(part)} ON ${same} WHERE ${loading(part)}.zip IS NULL`;
+
+// Bytes, because text also equals the same text in other letter case.
+const markSame = (names: Names, part: Part): string => {
+  const equal = SHAPES[part].columns.map(
+    column =>
+      `BINARY ${loading(part)}.${column} = BINARY ${names.live(part)}.${column}`,
+  );
+  return `UPDATE ${loading(part)} JOIN ${names.live(part)} ON ${sameKey(names, part)} SET ${loading(part)}.${SAME} = TRUE WHERE ${equal.join(' AND ')}`;
 };
 
-// MariaDB does not write a row again when its values stay the same.
+// The keys of the live rows that the new data does not have.
+const selectGone = (names: Names, part: Part): string => {
+  const live = names.live(part);
+  const key = SHAPES[part].key.map(column => `${live}.${column}`).join(', ');
+  return `SELECT ${key} FROM ${live} LEFT JOIN ${loading(part)} ON ${sameKey(names, part)} WHERE ${loading(part)}.zip IS NULL`;
+};
+
+// The columns of a key, in the order of `key`, and their values.
+const keySchema = z.record(z.string(), z.string()).readonly();
+type Key = z.output<typeof keySchema>;
+
 const upsert = ({ live }: Names, part: Part): string => {
   const { key, columns } = SHAPES[part];
   const set = columns
     .filter(column => !key.includes(column))
     .map(column => `${column} = ${loading(part)}.${column}`);
-  return `INSERT INTO ${live(part)} (${columns.join(', ')}) SELECT ${columns.join(', ')} FROM ${loading(part)} ON DUPLICATE KEY UPDATE ${set.join(', ')}`;
+  return `INSERT INTO ${live(part)} (${columns.join(', ')}) SELECT ${columns.join(', ')} FROM ${loading(part)} FORCE INDEX (${SAME}) WHERE ${SAME} = FALSE ON DUPLICATE KEY UPDATE ${set.join(', ')}`;
 };
 
 /** Removes what a load has left. */
@@ -52,6 +71,9 @@ async function makeLoadingTable(
   part: Part,
 ): Promise<void> {
   await database.run(`CREATE TABLE ${loading(part)} LIKE ${names.live(part)}`);
+  await database.run(
+    `ALTER TABLE ${loading(part)} ADD COLUMN ${SAME} boolean NOT NULL DEFAULT FALSE, ADD INDEX ${SAME} (${SAME})`,
+  );
   if (SHAPES[part].spatial) {
     await database.run(`ALTER TABLE ${loading(part)} DROP INDEX shape`);
   }
@@ -65,16 +87,44 @@ const locksOf = (
   ...parts.flatMap(part => [`${live(part)} WRITE`, `${loading(part)} READ`]),
 ];
 
-async function publish(
+/** What the switch does to one part. */
+interface Work {
+  readonly part: Part;
+  readonly gone: readonly Key[];
+}
+
+// Compares the loaded rows with the live ones, while everyone can still read those.
+async function compare({ database, names }: Place, part: Part): Promise<Work> {
+  await database.run(markSame(names, part));
+  const gone = await database.rows(keySchema, selectGone(names, part));
+  return { part, gone };
+}
+
+async function bringLive(
   { database, names }: Place,
-  { year, parts }: Dataset,
+  { part, gone }: Work,
 ): Promise<void> {
+  const same = SHAPES[part].key.map(column => `${column} = ?`).join(' AND ');
+  for (const key of gone) {
+    await database.run(
+      `DELETE FROM ${names.live(part)} WHERE ${same}`,
+      Object.values(key),
+    );
+  }
+  await database.run(upsert(names, part));
+}
+
+async function publish(place: Place, { year, parts }: Dataset): Promise<void> {
+  const { database, names } = place;
+  const works: Work[] = [];
+  for (const part of parts) {
+    works.push(await compare(place, part));
+  }
   await database.locked(locksOf(names, parts), async () => {
-    for (const part of parts) {
-      await database.run(deleteGone(names, part));
-      await database.run(upsert(names, part));
+    for (const work of works) {
+      await bringLive(place, work);
       await database.run(`REPLACE INTO ${YEARS} (part, year) VALUES (?, ?)`, [
-        names.key(part),
+        names.key(work.part),
         year,
       ]);
     }

@@ -1,5 +1,9 @@
 # Change log
 
+## 0.2.2 - 2026-12-26
+
+- Changed: Searches wait only for the rows that differ. A load of unchanged data makes them wait less than 0.01 seconds.
+
 ## 0.2.1 - 2026-12-26
 
 - Internal: The release workflow is on version 0.0.7 of the shared workflow.

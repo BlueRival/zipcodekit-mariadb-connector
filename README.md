@@ -81,15 +81,20 @@ MariaDB stores them without a coordinate system (SRID 0).
 | `zipcodekit_boundaries` | each ZIP                         | `zip`, `boundary`                                                        |
 | `zipcodekit_years`      | each table above                 | `part`, `year`: the year of its data                                     |
 
-Zipcode Kit loads the new data into its own tables while your app searches the old data.
+Your app can still search the old data while Zipcode Kit loads the new data into separate tables
+and compares the new rows with the old ones.
 
-Then Zipcode Kit locks the tables for the parts you loaded. It updates their rows in one transaction and
-unlocks the tables. A search that starts while the tables are locked waits and then gets the new data.
+Then Zipcode Kit locks the tables for the parts you loaded, writes only the rows that changed
+and unlocks the tables. How long a search waits depends on how much changed.
+
+A search that starts while the tables are locked waits until they unlock, then gets the new data.
 No search gets a mix of old and new data.
 
-We tested a load on a laptop with the default parts and a change to every row. The longest wait we
-measured for a search was 0.7 seconds.
-The longest wait was 10 seconds when we loaded all boundaries and every boundary had changed.
+We measured the longest wait for a search on a laptop with MariaDB 12.3 and the 2026 data.
+
+- When nothing changed, the longest wait was less than 0.01 seconds, with or without all boundaries.
+- When every row in the default parts (points, states, counties) changed, the longest wait was 0.5 seconds.
+- When we loaded all boundaries and every boundary changed, the longest wait was 7.5 seconds.
 
 If another program's transaction holds a lock on one of the tables for more than 10 seconds, Zipcode Kit
 stops the load. Your app keeps using the old data. Searches can also wait those 10 seconds.
