@@ -1,0 +1,47 @@
+# zipcodekit-mariadb-connector
+
+The MariaDB connector of Zipcode Kit, published to npm as `@zipcodekit/mariadb`. The core is
+https://github.com/BlueRival/zipcodekit, and its rules for pull requests hold here too.
+
+## What is where
+
+| Path               | What it holds                                                                   |
+| ------------------ | ------------------------------------------------------------------------------- |
+| `src/index.ts`     | `connect`, the one export: the `Connector` interface of the core                |
+| `src/layout.ts`    | The tables, the steps that make them, and how a record becomes a row            |
+| `src/structure.ts` | What is in the database, and which steps are missing                            |
+| `src/load.ts`      | One load: loading tables first, then one transaction that updates the live ones |
+| `src/database.ts`  | The connection, and what the errors of MariaDB mean                             |
+| `test/contract`    | The test kit of the core and more tests, on a real MariaDB in a container       |
+| `test/real`        | A run of the packed package                                                     |
+
+## Rules
+
+- A step in `src/layout.ts` that is released never changes. A change of a table is a new step at the end.
+- A load never replaces a live table: views and foreign keys of people point at them.
+- The queries in `README.md` are run by the tests. Keep the four in their order.
+- The major and minor version are those of the core that the connector works with.
+- Needs Docker for the tests. `ZIPCODEKIT_TEST_URL` names a running server in its place; the tests delete its data.
+- The live tables are locked while a commit changes their rows. Without the lock, a search with the spatial index finds
+  some rows twice, on every version. `DISTINCT` does not help: MariaDB leaves it out for a primary key.
+- MariaDB expects a search in `zipcodekit_points` to find half the table, so the query of the README names the index.
+
+## Pull requests
+
+- An AI agent directed by an owner or a release manager approves its own finished work and internal work with the label
+  `release`, without asking anyone. It never approves, labels or merges a pull request from the public: that waits for an
+  owner.
+- Nobody bypasses a test. Only an owner approves skipping one, case by case.
+
+## Checks
+
+`npm run format:check`, `npm run lint`, `npm run typecheck`, `npm run typecheck:package`, `npm test`,
+`npm run test:real`.
+
+## Read when
+
+| Read                     | When                         |
+| ------------------------ | ---------------------------- |
+| `.agents/change-code.md` | Changing code                |
+| `.agents/fix-bug.md`     | Fixing a bug                 |
+| `.agents/release.md`     | Making or checking a release |
