@@ -1,0 +1,112 @@
+// One load. Records go into tables of their own first. The commit brings the live tables in
+// line with them in one transaction, row by row: a table is never replaced, so foreign keys
+// that point at it stay as they are.
+//
+// The live tables are locked for that long. Without the lock, a search with the spatial index
+// of MariaDB finds some rows twice while they change.
+
+import type { Dataset, Load, Part } from 'zipcodekit';
+import type { Database } from './database.ts';
+import { loading, SHAPES, YEARS } from './layout.ts';
+import type { Names } from './names.ts';
+
+const insertRecords = (part: Part): string => {
+  const { columns, values, record } = SHAPES[part];
+  return `INSERT INTO ${loading(part)} (${columns.join(', ')}) SELECT ${values} FROM JSON_TABLE(?, '$[*]' COLUMNS (${record})) AS r`;
+};
+
+const deleteGone = ({ live }: Names, part: Part): string => {
+  const same = SHAPES[part].key
+    .map(column => `${loading(part)}.${column} = ${live(part)}.${column}`)
+    .join(' AND ');
+  return `DELETE ${live(part)} FROM ${live(part)} LEFT JOIN ${loading(part)} ON ${same} WHERE ${loading(part)}.zip IS NULL`;
+};
+
+// MariaDB does not write a row again when its values stay the same.
+const upsert = ({ live }: Names, part: Part): string => {
+  const { key, columns } = SHAPES[part];
+  const set = columns
+    .filter(column => !key.includes(column))
+    .map(column => `${column} = ${loading(part)}.${column}`);
+  return `INSERT INTO ${live(part)} (${columns.join(', ')}) SELECT ${columns.join(', ')} FROM ${loading(part)} ON DUPLICATE KEY UPDATE ${set.join(', ')}`;
+};
+
+/** Removes what a load has left. */
+export async function clear(
+  database: Database,
+  parts: readonly Part[],
+): Promise<void> {
+  for (const part of parts) {
+    await database.run(`DROP TABLE IF EXISTS ${loading(part)}`);
+  }
+}
+
+/** A database, and the names of our tables in it. */
+export interface Place {
+  readonly database: Database;
+  readonly names: Names;
+}
+
+async function makeLoadingTable(
+  { database, names }: Place,
+  part: Part,
+): Promise<void> {
+  await database.run(`CREATE TABLE ${loading(part)} LIKE ${names.live(part)}`);
+  if (SHAPES[part].spatial) {
+    await database.run(`ALTER TABLE ${loading(part)} DROP INDEX shape`);
+  }
+}
+
+const locksOf = (
+  { live }: Names,
+  parts: readonly Part[],
+): readonly string[] => [
+  `${YEARS} WRITE`,
+  ...parts.flatMap(part => [`${live(part)} WRITE`, `${loading(part)} READ`]),
+];
+
+async function publish(
+  { database, names }: Place,
+  { year, parts }: Dataset,
+): Promise<void> {
+  await database.locked(locksOf(names, parts), async () => {
+    for (const part of parts) {
+      await database.run(deleteGone(names, part));
+      await database.run(upsert(names, part));
+      await database.run(`REPLACE INTO ${YEARS} (part, year) VALUES (?, ?)`, [
+        names.key(part),
+        year,
+      ]);
+    }
+  });
+  await clear(database, parts);
+  for (const part of parts) {
+    await database.run(`ANALYZE TABLE ${names.live(part)}`);
+  }
+}
+
+/** Starts a load. `done` runs once, when the load has ended either way. */
+export async function startLoad(
+  place: Place,
+  dataset: Dataset,
+  done: () => Promise<void>,
+): Promise<Load> {
+  const { database } = place;
+  const { parts } = dataset;
+  for (const part of parts) {
+    await makeLoadingTable(place, part);
+  }
+  return {
+    async write({ part, records }) {
+      await database.run(insertRecords(part), [JSON.stringify(records)]);
+    },
+    async commit() {
+      await publish(place, dataset);
+      await done();
+    },
+    async rollback() {
+      await clear(database, parts);
+      await done();
+    },
+  };
+}

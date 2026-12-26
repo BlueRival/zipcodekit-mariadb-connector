@@ -1,0 +1,70 @@
+{
+  "version": "package.json",
+  "setup": "npm ci --ignore-scripts",
+  "check": [
+    "npm run format:check",
+    "npm run lint",
+    "npm run typecheck",
+    "npm run typecheck:package"
+  ],
+  "test": {
+    "run": "npm test",
+    "on": [
+      {
+        "node": "26",
+        "run": "npm test && npm pack --dry-run --json > coverage/pack.json && node .github/scripts/metrics.mts check"
+      },
+      {
+        "node": "22.14.0",
+        "run": "ZIPCODEKIT_TEST_IMAGE=mariadb:10.11 npm test"
+      },
+      {
+        "node": "22",
+        "run": "ZIPCODEKIT_TEST_IMAGE=mariadb:11.4 npm test"
+      },
+      {
+        "node": "24.3.0",
+        "run": "ZIPCODEKIT_TEST_IMAGE=mariadb:11.8 npm test"
+      },
+      {
+        "node": "24"
+      }
+    ]
+  },
+  "coverage": "coverage/lcov.info",
+  "build": {
+    "run": "npm pack",
+    "files": "zipcodekit-mariadb-*.tgz"
+  },
+  "real": [
+    {
+      "name": "Real run",
+      "run": "sh test/real/install-package.sh zipcodekit-mariadb-*.tgz && node .real/run.mjs",
+      "on": [
+        {
+          "node": "22.0.0"
+        },
+        {
+          "node": "22"
+        },
+        {
+          "node": "24.0.0"
+        },
+        {
+          "node": "24"
+        },
+        {
+          "node": "26.0.0"
+        },
+        {
+          "node": "26"
+        }
+      ]
+    }
+  ],
+  "publish": ["npm", "github-release"],
+  "codeql": ["javascript-typescript"],
+  "outside": ["sonarcloud", "socket"],
+  "testTimeMinutes": 6,
+  "releaseTimeMinutes": 6
+}
