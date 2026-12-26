@@ -89,6 +89,7 @@ No search gets a mix of old and new data.
 
 We tested a load on a laptop with the default parts and a change to every row. The longest wait we
 measured for a search was 0.7 seconds.
+The longest wait was 10 seconds when we loaded all boundaries and every boundary had changed.
 
 If another program's transaction holds a lock on one of the tables for more than 10 seconds, Zipcode Kit
 stops the load. Your app keeps using the old data. Searches can also wait those 10 seconds.
