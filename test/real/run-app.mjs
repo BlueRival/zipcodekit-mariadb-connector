@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { ClientError, openClient } from '@zipcodekit/mariadb';
+import { ClientError, connect } from '@zipcodekit/mariadb';
 
 const installed = join(import.meta.dirname, 'node_modules', '@zipcodekit');
 assert.ok(existsSync(join(installed, 'mariadb', 'node_modules')));
@@ -15,7 +15,7 @@ assert.ok(
 );
 
 await assert.rejects(
-  openClient({ url: 'mysql://user:secret@127.0.0.1:1/none' }),
+  connect({ url: 'mysql://user:secret@127.0.0.1:1/none' }),
   error => error instanceof ClientError && error.code === 'unreachable',
 );
 console.log('an app needs no zipcodekit for the client');
