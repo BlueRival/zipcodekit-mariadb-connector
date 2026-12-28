@@ -10,7 +10,7 @@
 
 **Zipcode Kit loads US ZIP codes into MariaDB and keeps the old data live until the new data is ready.**
 
-[Documentation](https://bluerival.com/oss/zipcodekit/mariadb) &middot; [Change log](https://github.com/BlueRival/zipcodekit-mariadb-connector/blob/main/CHANGELOG.md)
+[Documentation](https://bluerival.com/oss/zipcodekit/databases#mariadb) &middot; [Change log](https://github.com/BlueRival/zipcodekit-mariadb-connector/blob/main/CHANGELOG.md)
 
 With the MariaDB connector for [Zipcode Kit](https://github.com/BlueRival/zipcodekit), your app can look up ZIP codes
 in the database you already use. You need MariaDB 10.11 or newer.
