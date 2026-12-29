@@ -40,7 +40,7 @@ Install both `zipcodekit` and `@zipcodekit/mariadb` on the machine that loads th
 only runs your app needs `@zipcodekit/mariadb`. The package comes with the MariaDB driver, the
 library it uses to talk to the database.
 
-All Zipcode Kit packages in a release share the first two version numbers, such as `0.4`. Use packages
+All Zipcode Kit packages in a release share the first two version numbers, such as `0.5`. Use packages
 with matching first two numbers on the machine that loads the data. Your app can use an older database
 package if its first version number matches the package that loaded the data.
 
@@ -137,9 +137,13 @@ Land and water areas are in square meters.
 In each pair of coordinates, longitude comes first, then latitude.
 MariaDB stores them without a coordinate system (SRID 0).
 
+Each point also has `tags`, a list that says what kind of ZIP code it is: `standard`, `po-box`,
+`single-organization` or `military`. A military ZIP code also has `apo`, `fpo` or `dpo`. The list is empty when the
+kind is not known.
+
 | Table                   | One row for                      | Columns                                                                  |
 | ----------------------- | -------------------------------- | ------------------------------------------------------------------------ |
-| `zipcodekit_points`     | each ZIP                         | `zip`, `lon`, `lat`, `land_m2`, `water_m2`, `point`                      |
+| `zipcodekit_points`     | each ZIP                         | `zip`, `lon`, `lat`, `land_m2`, `water_m2`, `tags`, `point`              |
 | `zipcodekit_states`     | each ZIP in each of its states   | `zip`, `state` (`CO`), `fips` (`08`), `name`, `land_m2`, `water_m2`      |
 | `zipcodekit_counties`   | each ZIP in each of its counties | `zip`, `county` (`08059`), `name`, `state` (`CO`), `land_m2`, `water_m2` |
 | `zipcodekit_boundaries` | each ZIP                         | `zip`, `boundary`                                                        |
@@ -216,7 +220,7 @@ The names that start with a colon stand for values you supply. With the `mysql2`
 ### Look up a ZIP code
 
 ```sql
-SELECT lon, lat FROM zipcodekit_points WHERE zip = :zip
+SELECT lon, lat, tags FROM zipcodekit_points WHERE zip = :zip
 ```
 
 ### List every ZIP code in a state
